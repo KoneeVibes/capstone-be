@@ -4,6 +4,7 @@ import type { Field as MulterField } from "multer";
 import fileUpload from "../middleware/fileUpload.ts";
 import isAuthorized from "../middleware/authorization.ts";
 import updateUserProfile from "../controller/profile/updateUserProfile.ts";
+import deleteUserProfile from "../controller/profile/deleteUserProfile.ts";
 import retrieveUserProfile from "../controller/profile/retrieveUserProfile.ts";
 
 interface FileFilterCallback {
@@ -39,6 +40,7 @@ const router = express.Router();
 
 // routes open to only authenticated user types
 router.get("/", isAuthorized, retrieveUserProfile);
+router.delete("/", isAuthorized, deleteUserProfile);
 router.put("/", isAuthorized, fileUpload(options), updateUserProfile);
 
 export default router;

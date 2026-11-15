@@ -105,6 +105,41 @@
  *         description: No active user profile was found for the authenticated user.
  *       500:
  *         description: Server error while updating the user profile.
+ *
+ *   delete:
+ *     tags:
+ *       - Profile
+ *     summary: Delete the authenticated user's profile
+ *     description: >
+ *       Permanently deletes the authenticated user's account, associated OTP
+ *       records, and search history. Only registered-client users can use this
+ *       endpoint. The user is identified from the authenticated request; no user
+ *       ID is supplied by the client. Related case, invoice, and dispute records
+ *       are retained.
+ *     security:
+ *       - BearerAuth: []
+ *     responses:
+ *       200:
+ *         description: User profile and associated OTP and search data deleted successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 status:
+ *                   type: string
+ *                   example: success
+ *                 message:
+ *                   type: string
+ *                   example: Profile and associated OTP and search data deleted successfully.
+ *       401:
+ *         description: Authentication is required.
+ *       403:
+ *         description: Only registered-client users can delete their profile.
+ *       404:
+ *         description: No active registered-client profile was found for the authenticated user.
+ *       500:
+ *         description: Server error while deleting the user profile and associated data.
  */
 
 /**
