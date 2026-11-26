@@ -14,6 +14,7 @@ import searchRoutes from "./route/search.ts";
 import dashboardRoutes from "./route/dashboard.ts";
 import authRoutes from "./route/authentication.ts";
 import profileRoutes from "./route/profile.ts";
+import notificationRoutes from "./route/notification.ts";
 import webhook from "./route/webhook.ts";
 
 // app instance
@@ -43,5 +44,6 @@ app.use("/api/v1/dispute", disputeRoutes);
 app.use("/api/v1/search", searchRoutes);
 app.use("/api/v1/dashboard", dashboardRoutes);
 app.use("/api/v1/profile", profileRoutes);
+app.use("/api/v1/notification", notificationRoutes);
 
 export { app };
