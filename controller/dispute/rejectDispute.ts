@@ -1,7 +1,13 @@
 import type { Request, Response } from "express";
+import { v4 as uuidv4 } from "uuid";
 import Case from "../../model/case.ts";
+import User from "../../model/user.ts";
+import Device from "../../model/device.ts";
 import Dispute from "../../model/dispute.ts";
+import Notification from "../../model/notification.ts";
+import dbConnect from "../../db/dbConnect.ts";
 import isValidString from "../../validator/isValidString.ts";
+import sendNotification from "../../util/notification/firebase/dispatch.ts";
 
 const rejectDispute = async (req: Request, res: Response) => {
 	const { disputeId } = req.params;
@@ -19,6 +25,9 @@ const rejectDispute = async (req: Request, res: Response) => {
 		});
 	}
 
+	const session = await dbConnect.startSession();
+	session.startTransaction();
+
 	try {
 		const query = {
 			id: disputeId,
@@ -28,7 +37,7 @@ const rejectDispute = async (req: Request, res: Response) => {
 			status: "rejected",
 			rejectionNote,
 		};
-		const foundDispute = await Dispute.findOne(query);
+		const foundDispute = await Dispute.findOne(query).session(session);
 		if (!foundDispute) {
 			return res.status(404).json({
 				status: "fail",
@@ -36,9 +45,11 @@ const rejectDispute = async (req: Request, res: Response) => {
 			});
 		}
 
-		const foundCase = await Case.findOne({ id: foundDispute.caseId });
+		const foundCase = await Case.findOne({ id: foundDispute.caseId }).session(
+			session,
+		);
 		// include assigned staff manager's id to condition when we have that set up
-		if (foundCase?.assigneeId !== currentUser?.id) {
+		if (!foundCase || foundCase?.assigneeId !== currentUser?.id) {
 			return res.status(401).json({
 				status: "fail",
 				message: "Only the assigned staff member may reject the dispute.",
@@ -51,6 +62,7 @@ const rejectDispute = async (req: Request, res: Response) => {
 			{
 				returnDocument: "after",
 				runValidators: true,
+				session,
 			},
 		);
 		if (!rejectedDispute) {
@@ -60,6 +72,82 @@ const rejectDispute = async (req: Request, res: Response) => {
 			});
 		}
 
+		// notification of dispute rejection goes to super-admin and case applicant
+		// include assigned staff manager's id to condition when we have that set up
+		const notificationTargetUsers = await User.find({
+			status: "active",
+			$or: [
+				{ type: "staff", role: "super-admin" },
+				{ email: foundCase?.applicantEmail },
+			],
+		})
+			.select("id email -_id")
+			.session(session);
+
+		if (notificationTargetUsers.length > 0) {
+			const notificationTargetDevices = await Device.find({
+				user: { $in: notificationTargetUsers.map((user) => user.id) },
+				status: "active",
+			})
+				.select("user firebaseInstallationId -_id")
+				.lean()
+				.session(session);
+
+			const pushNotification = await sendNotification({
+				installationId: notificationTargetDevices.map(
+					(device) => device.firebaseInstallationId,
+				),
+				title: "Dispute Rejected",
+				body: `A dispute raised against case - ${foundCase?.trackingId} has been reviewed and rejected`,
+				data: {
+					caseId: foundCase?.id,
+					disputeId: foundDispute?.id,
+				},
+			});
+
+			const resultByInstallationId = new Map(
+				pushNotification.responses.map((result) => [
+					result.installationId,
+					result,
+				]),
+			);
+
+			const installationIdsByUser = new Map<string, string[]>();
+			for (const device of notificationTargetDevices) {
+				const ids = installationIdsByUser.get(device.user) ?? [];
+				ids.push(device.firebaseInstallationId);
+				installationIdsByUser.set(device.user, ids);
+			}
+
+			const getPushStatus = (userId: string) => {
+				const ids = installationIdsByUser.get(userId) ?? [];
+				if (ids.length === 0) return "pending";
+
+				const successfulSends = ids.filter(
+					(id) => resultByInstallationId.get(id)?.success === true,
+				).length;
+
+				if (successfulSends === ids.length) return "sent";
+				if (successfulSends === 0) return "failed";
+				return "partial";
+			};
+
+			const notifications = notificationTargetUsers.map(
+				(user) =>
+					new Notification({
+						id: uuidv4(),
+						recipient: user.id,
+						title: "Dispute Rejected",
+						message: `A dispute raised against case - ${foundCase?.trackingId} has been reviewed and rejected`,
+						data: { caseId: foundCase?.id, disputeId: foundDispute?.id },
+						category: "dispute.rejected",
+						status: getPushStatus(user.id),
+					}),
+			);
+			await Notification.insertMany(notifications, { session });
+		}
+
+		await session.commitTransaction();
 		return res.status(200).json({
 			status: "success",
 			message: "Dispute rejected successfully.",
@@ -67,11 +155,14 @@ const rejectDispute = async (req: Request, res: Response) => {
 		});
 	} catch (error) {
 		console.error(error);
+		await session.abortTransaction();
 		return res.status(500).json({
 			status: "fail",
 			message:
 				"Server encountered an issue while rejecting this case. Please retry.",
 		});
+	} finally {
+		await session.endSession();
 	}
 };
 

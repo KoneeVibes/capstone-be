@@ -34,6 +34,43 @@
  *           type: string
  *           description: "JWT access token. Send this token as `Authorization: Bearer <token>` for protected routes."
  *
+ *     SignInRequest:
+ *       type: object
+ *       required:
+ *         - email
+ *         - password
+ *         - firebaseInstallationId
+ *         - platform
+ *       properties:
+ *         email:
+ *           type: string
+ *           format: email
+ *           example: ada.okafor@example.com
+ *         password:
+ *           type: string
+ *           format: password
+ *           example: SecurePassword123!
+ *         firebaseInstallationId:
+ *           type: string
+ *           description: Firebase Installation ID (FID) for this app installation.
+ *           example: c1234567-89ab-cdef-0123-456789abcdef
+ *         platform:
+ *           type: string
+ *           enum:
+ *             - android
+ *             - ios
+ *           example: android
+ *
+ *     SignOutRequest:
+ *       type: object
+ *       required:
+ *         - firebaseInstallationId
+ *       properties:
+ *         firebaseInstallationId:
+ *           type: string
+ *           description: Firebase Installation ID (FID) for the device being signed out.
+ *           example: c1234567-89ab-cdef-0123-456789abcdef
+ *
  *     SignUpRequest:
  *       type: object
  *       required:
@@ -151,40 +188,28 @@
  *     tags:
  *       - Authentication
  *     summary: Sign in
- *     description: Authenticates an active user and returns a JWT access token.
+ *     description: Authenticates an active user, registers or reactivates the user's device using its Firebase Installation ID, and returns a JWT access token.
  *     requestBody:
  *       required: true
  *       content:
  *         application/json:
  *           schema:
- *             type: object
- *             required:
- *               - email
- *               - password
- *             properties:
- *               email:
- *                 type: string
- *                 format: email
- *                 example: ada.okafor@example.com
- *               password:
- *                 type: string
- *                 format: password
- *                 example: SecurePassword123!
+ *             $ref: "#/components/schemas/SignInRequest"
  *     responses:
  *       200:
- *         description: User signed in successfully.
+ *         description: User signed in successfully and the device registration was created or reactivated.
  *         content:
  *           application/json:
  *             schema:
  *               $ref: "#/components/schemas/SignInResponse"
  *       400:
- *         description: Email or password is missing.
+ *         description: One or more required sign-in fields are missing.
  *       401:
  *         description: Incorrect password.
  *       404:
  *         description: Active user account not found.
  *       500:
- *         description: Server error while signing in.
+ *         description: Server error while signing in or updating the device registration.
  */
 
 /**
@@ -253,16 +278,25 @@
  *     tags:
  *       - Authentication
  *     summary: Sign out
- *     description: Invalidates the current JWT token for the lifetime of the in-memory token blacklist.
+ *     description: Adds the current JWT to the in-memory token blacklist and marks the authenticated user's device registration inactive using the supplied Firebase Installation ID.
  *     security:
  *       - BearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: "#/components/schemas/SignOutRequest"
  *     responses:
  *       200:
- *         description: User signed out successfully.
+ *         description: User signed out and the matching device registration marked inactive.
  *         content:
  *           application/json:
  *             schema:
  *               type: object
+ *               required:
+ *                 - status
+ *                 - message
  *               properties:
  *                 status:
  *                   type: string
@@ -270,8 +304,12 @@
  *                 message:
  *                   type: string
  *                   example: Logged out successfully
+ *       400:
+ *         description: Firebase Installation ID is missing.
  *       401:
- *         description: Missing, invalid, expired, or blacklisted bearer token.
+ *         description: The request has no authenticated user or the bearer token is invalid.
+ *       404:
+ *         description: No device registration matches the supplied installation ID and authenticated user.
  *       500:
  *         description: Server error while signing out.
  */

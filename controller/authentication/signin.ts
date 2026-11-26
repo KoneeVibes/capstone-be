@@ -2,22 +2,29 @@ import type { Request, Response } from "express";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import User from "../../model/user.ts";
+import Device from "../../model/device.ts";
+import { v4 as uuidv4 } from "uuid";
 import "dotenv/config";
 import validateRequiredFields from "../../validator/fieldValidator.ts";
 
 const signInUser = async (req: Request, res: Response) => {
-	const { email, password } = req.body || {};
-	const validationResult = validateRequiredFields({ email, password });
+	const { email, password, firebaseInstallationId, platform } = req.body || {};
+	const validationResult = validateRequiredFields({
+		email,
+		password,
+		firebaseInstallationId,
+		platform,
+	});
 	if (!validationResult.valid) {
 		return res.status(400).json({
 			status: "fail",
-			message: `Incomplete user details, cannot proceed: Missing ${validationResult.missingField}`,
+			message: `Incomplete sign-in details, cannot proceed: Missing ${validationResult.missingField}`,
 		});
 	}
 
 	try {
 		const user = await User.findOne({ email: email, status: "active" }).select(
-			"+password",
+			"+password +id",
 		);
 		if (user) {
 			const isMatch = user.password
@@ -39,6 +46,23 @@ const signInUser = async (req: Request, res: Response) => {
 					},
 					secretKey,
 					{ expiresIn: `${1440}m` },
+				);
+
+				const deviceId = uuidv4();
+				await Device.findOneAndUpdate(
+					{ firebaseInstallationId },
+					{
+						$set: {
+							user: user.id,
+							firebaseInstallationId,
+							platform,
+							status: "active",
+						},
+						$setOnInsert: {
+							id: deviceId,
+						},
+					},
+					{ upsert: true, new: true, runValidators: true },
 				);
 				return res.status(200).json({
 					status: "success",

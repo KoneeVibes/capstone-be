@@ -1,9 +1,13 @@
 import type { Request, Response } from "express";
+import { v4 as uuidv4 } from "uuid";
 import Case from "../../model/case.ts";
 import User from "../../model/user.ts";
+import Device from "../../model/device.ts";
 import Dispute from "../../model/dispute.ts";
+import Notification from "../../model/notification.ts";
 import sendEmail from "../../util/notification/resend/emailSender.ts";
 import { caseClosureNotificationTemplate } from "../../view/case/caseClosureNotification.ts";
+import sendNotification from "../../util/notification/firebase/dispatch.ts";
 
 const editableStatuses = [
 	"assigned",
@@ -122,12 +126,36 @@ const updateCase = async (req: Request, res: Response) => {
 			const foundCase = await Case.findOne({ id: caseId })
 				.session(session)
 				.exec();
-
 			if (!foundCase) {
 				throw new ControllerError(404, "Case not found.");
 			}
 
+			let notificationConfig = {} as {
+				title: string;
+				body: string;
+				category: string;
+			};
+			let notificationTargetQuery = {};
+
+			// scenario where a case is being re-assigned without updating status
 			if (status === undefined && assigneeId !== undefined) {
+				const historicalAssigneeIds = foundCase.statusHistory
+					.map((history) => history.assigneeId)
+					.filter((id): id is string => typeof id === "string");
+				notificationTargetQuery = {
+					$or: [
+						{ email: foundCase.applicantEmail, status: "active" },
+						{ id: assigneeId, status: "active" },
+						{ id: { $in: historicalAssigneeIds }, status: "active" },
+					],
+				};
+
+				notificationConfig = {
+					title: "Case Re-assigned",
+					body: `Case ${foundCase?.trackingId} has been re-assigned to another case officer for processing`,
+					category: "case.assigned",
+				};
+
 				if (!isAssignmentRole) {
 					throw new ControllerError(
 						403,
@@ -148,6 +176,19 @@ const updateCase = async (req: Request, res: Response) => {
 			}
 
 			if (status === "assigned") {
+				notificationTargetQuery = {
+					$or: [
+						{ email: foundCase.applicantEmail, status: "active" },
+						{ id: assigneeId, status: "active" },
+					],
+				};
+
+				notificationConfig = {
+					title: "Case Assigned",
+					body: `Case ${foundCase?.trackingId} has been assigned to a case officer for processing`,
+					category: "case.assigned",
+				};
+
 				if (foundCase.status === "suspended") {
 					if (currentUser.role !== "super-admin") {
 						throw new ControllerError(
@@ -185,6 +226,16 @@ const updateCase = async (req: Request, res: Response) => {
 			}
 
 			if (status === "accepted") {
+				notificationTargetQuery = {
+					$or: [{ email: foundCase.applicantEmail, status: "active" }],
+				};
+
+				notificationConfig = {
+					title: "Case Accepted",
+					body: `Your case with tracking ID - ${foundCase?.trackingId} has been accepted by a case officer`,
+					category: "case.accepted",
+				};
+
 				if (foundCase.status !== "assigned") {
 					throw new ControllerError(
 						409,
@@ -201,6 +252,16 @@ const updateCase = async (req: Request, res: Response) => {
 			}
 
 			if (status === "closed") {
+				notificationTargetQuery = {
+					$or: [{ email: foundCase.applicantEmail, status: "active" }],
+				};
+
+				notificationConfig = {
+					title: "Case Closed",
+					body: `Your case - ${foundCase?.trackingId} has been successfully completed and closed. Log in to PropertyIntel to review the case report`,
+					category: "case.closed",
+				};
+
 				if (foundCase.status !== "under-review") {
 					throw new ControllerError(
 						409,
@@ -217,6 +278,19 @@ const updateCase = async (req: Request, res: Response) => {
 			}
 
 			if (status === "disputed") {
+				notificationTargetQuery = {
+					$or: [
+						{ email: foundCase.applicantEmail, status: "active" },
+						{ type: "staff", role: "super-admin", status: "active" },
+					],
+				};
+
+				notificationConfig = {
+					title: "Case Disputed",
+					body: `Case - ${foundCase?.trackingId} has been disputed and is pending further review`,
+					category: "case.disputed",
+				};
+
 				if (foundCase.status !== "closed") {
 					throw new ControllerError(
 						409,
@@ -248,6 +322,24 @@ const updateCase = async (req: Request, res: Response) => {
 			}
 
 			if (status === "pending-information") {
+				notificationTargetQuery = {
+					$or: [{ email: foundCase.applicantEmail, status: "active" }],
+				};
+
+				if (foundCase.status === "accepted") {
+					notificationConfig = {
+						title: "Additional Information Required",
+						body: `Further information is required to proceed with your case - ${foundCase?.trackingId}. Please log in to PropertyIntel to review the request and provide the necessary details`,
+						category: "case.pending-information",
+					};
+				} else {
+					notificationConfig = {
+						title: "Conversation Closed",
+						body: `Thank you for providing further information required to proceed with your case - ${foundCase?.trackingId}`,
+						category: "case.accepted",
+					};
+				}
+
 				if (!["accepted", "pending-information"].includes(foundCase.status)) {
 					throw new ControllerError(
 						409,
@@ -357,6 +449,75 @@ const updateCase = async (req: Request, res: Response) => {
 					attachments,
 				};
 				await sendEmail(mailConfig);
+			}
+
+			// include assigned staff manager's id to condition when we have that set up
+			const notificationTargetUsers = await User.find(notificationTargetQuery)
+				.select("id email -_id")
+				.session(session);
+
+			if (notificationTargetUsers.length > 0) {
+				const notificationTargetDevices = await Device.find({
+					user: {
+						$in: notificationTargetUsers.map((user) => user.id),
+					},
+					status: "active",
+				})
+					.select("user firebaseInstallationId -_id")
+					.lean()
+					.session(session);
+
+				const pushNotification = await sendNotification({
+					installationId: notificationTargetDevices.map(
+						(device) => device.firebaseInstallationId,
+					),
+					title: notificationConfig.title,
+					body: notificationConfig.body,
+					data: {
+						caseId: foundCase?.id,
+					},
+				});
+
+				const resultByInstallationId = new Map(
+					pushNotification.responses.map((result) => [
+						result.installationId,
+						result,
+					]),
+				);
+
+				const installationIdsByUser = new Map<string, string[]>();
+				for (const device of notificationTargetDevices) {
+					const ids = installationIdsByUser.get(device.user) ?? [];
+					ids.push(device.firebaseInstallationId);
+					installationIdsByUser.set(device.user, ids);
+				}
+
+				const getPushStatus = (userId: string) => {
+					const ids = installationIdsByUser.get(userId) ?? [];
+					if (ids.length === 0) return "pending";
+
+					const successfulSends = ids.filter(
+						(id) => resultByInstallationId.get(id)?.success === true,
+					).length;
+
+					if (successfulSends === ids.length) return "sent";
+					if (successfulSends === 0) return "failed";
+					return "partial";
+				};
+
+				const notifications = notificationTargetUsers.map(
+					(user) =>
+						new Notification({
+							id: uuidv4(),
+							recipient: user.id,
+							title: notificationConfig.title,
+							message: notificationConfig.body,
+							data: { caseId: foundCase.id },
+							category: notificationConfig.category,
+							status: getPushStatus(user.id),
+						}),
+				);
+				await Notification.insertMany(notifications, { session });
 			}
 		});
 
