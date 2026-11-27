@@ -1,5 +1,7 @@
 import type { Request, Response } from "express";
 import OTP from "../../model/otp.ts";
+import Device from "../../model/device.ts";
+import Notification from "../../model/notification.ts";
 import User from "../../model/user.ts";
 import Search from "../../model/search.ts";
 
@@ -45,10 +47,10 @@ const deleteUserProfile = async (req: Request, res: Response) => {
 
 			userDeleted = true;
 
-			await Promise.all([
-				OTP.deleteMany({ requester: currentUser.email }, { session }),
-				Search.deleteMany({ requester: currentUser.id }, { session }),
-			]);
+			await OTP.deleteMany({ requester: currentUser.email }, { session });
+			await Search.deleteMany({ requester: currentUser.id }, { session });
+			await Device.deleteMany({ user: currentUser.id }, { session });
+			await Notification.deleteMany({ recipient: currentUser.id }, { session });
 		});
 
 		if (!userDeleted) {
@@ -61,7 +63,7 @@ const deleteUserProfile = async (req: Request, res: Response) => {
 		return res.status(200).json({
 			status: "success",
 			message:
-				"Profile and associated OTP and search data deleted successfully.",
+				"Profile and associated OTP, search, device, and notification data deleted successfully.",
 		});
 	} catch (error) {
 		console.error("Failed to delete user profile:", error);
