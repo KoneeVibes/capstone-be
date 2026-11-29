@@ -93,57 +93,63 @@ const rejectDispute = async (req: Request, res: Response) => {
 				.lean()
 				.session(session);
 
-			const pushNotification = await sendNotification({
-				installationId: notificationTargetDevices.map(
-					(device) => device.firebaseInstallationId,
-				),
-				title: "Dispute Rejected",
-				body: `A dispute raised against case - ${foundCase?.trackingId} has been reviewed and rejected`,
-				data: {
-					caseId: foundCase?.id,
-					disputeId: foundDispute?.id,
-				},
-			});
-
-			const resultByInstallationId = new Map(
-				pushNotification.responses.map((result) => [
-					result.installationId,
-					result,
-				]),
-			);
-
 			const installationIdsByUser = new Map<string, string[]>();
+
 			for (const device of notificationTargetDevices) {
 				const ids = installationIdsByUser.get(device.user) ?? [];
 				ids.push(device.firebaseInstallationId);
 				installationIdsByUser.set(device.user, ids);
 			}
 
-			const getPushStatus = (userId: string) => {
-				const ids = installationIdsByUser.get(userId) ?? [];
-				if (ids.length === 0) return "pending";
+			const notifications = [];
 
-				const successfulSends = ids.filter(
-					(id) => resultByInstallationId.get(id)?.success === true,
-				).length;
+			for (const user of notificationTargetUsers) {
+				const notificationId = uuidv4();
+				const installationIds = installationIdsByUser.get(user.id) ?? [];
 
-				if (successfulSends === ids.length) return "sent";
-				if (successfulSends === 0) return "failed";
-				return "partial";
-			};
+				let notificationStatus: "pending" | "sent" | "failed" | "partial";
 
-			const notifications = notificationTargetUsers.map(
-				(user) =>
+				if (installationIds.length === 0) {
+					notificationStatus = "pending";
+				} else {
+					const pushNotification = await sendNotification({
+						installationId: installationIds,
+						title: "Dispute Rejected",
+						body: `A dispute raised against case - ${foundCase?.trackingId} has been reviewed and rejected`,
+						data: {
+							caseId: foundCase?.id,
+							notificationId,
+						},
+					});
+
+					const successfulSends = pushNotification.responses.filter(
+						(result) => result.success,
+					).length;
+
+					if (successfulSends === installationIds.length) {
+						notificationStatus = "sent";
+					} else if (successfulSends === 0) {
+						notificationStatus = "failed";
+					} else {
+						notificationStatus = "partial";
+					}
+				}
+
+				notifications.push(
 					new Notification({
-						id: uuidv4(),
+						id: notificationId,
 						recipient: user.id,
 						title: "Dispute Rejected",
 						message: `A dispute raised against case - ${foundCase?.trackingId} has been reviewed and rejected`,
-						data: { caseId: foundCase?.id, disputeId: foundDispute?.id },
+						data: {
+							caseId: foundCase?.id,
+							notificationId,
+						},
 						category: "dispute.rejected",
-						status: getPushStatus(user.id),
+						status: notificationStatus,
 					}),
-			);
+				);
+			}
 			await Notification.insertMany(notifications, { session });
 		}
 
