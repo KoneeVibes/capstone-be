@@ -50,7 +50,7 @@ const retrieveNotification = async (req: Request, res: Response) => {
 			},
 			{ $set: { status: "opened" } },
 			{
-				new: true,
+				returnDocument: "after",
 				runValidators: true,
 			},
 		)

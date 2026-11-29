@@ -2,7 +2,7 @@
  * @openapi
  * tags:
  *   - name: Notification
- *     description: Retrieve notifications belonging to the authenticated user.
+ *     description: Retrieve and update notifications belonging to the authenticated user.
  */
 
 /**
@@ -124,6 +124,34 @@
  *           example: Notification retrieved and marked as opened.
  *         data:
  *           $ref: "#/components/schemas/NotificationRecord"
+ *
+ *     MarkAllNotificationsOpenedResponse:
+ *       type: object
+ *       required:
+ *         - status
+ *         - message
+ *         - data
+ *       properties:
+ *         status:
+ *           type: string
+ *           example: success
+ *         message:
+ *           type: string
+ *           example: All notifications marked as opened.
+ *         data:
+ *           type: object
+ *           required:
+ *             - matchedCount
+ *             - modifiedCount
+ *           properties:
+ *             matchedCount:
+ *               type: integer
+ *               description: Number of the authenticated user's notifications matched.
+ *               example: 8
+ *             modifiedCount:
+ *               type: integer
+ *               description: Number of notifications changed to opened. Already-opened notifications are not counted as modified.
+ *               example: 5
  */
 
 /**
@@ -209,4 +237,24 @@
  *         description: Notification does not exist or does not belong to the authenticated user.
  *       500:
  *         description: Server error while retrieving the notification.
+ *
+ * /api/v1/notification/mark-as-opened:
+ *   patch:
+ *     tags:
+ *       - Notification
+ *     summary: Mark all of the authenticated user's notifications as opened
+ *     description: Updates all notifications belonging to the authenticated user to opened.
+ *     security:
+ *       - BearerAuth: []
+ *     responses:
+ *       200:
+ *         description: The user's notifications were marked as opened.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: "#/components/schemas/MarkAllNotificationsOpenedResponse"
+ *       401:
+ *         description: Request is not authenticated.
+ *       500:
+ *         description: Server error while updating notifications.
  */

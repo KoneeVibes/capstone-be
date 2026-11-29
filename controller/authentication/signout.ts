@@ -30,7 +30,7 @@ const signOutUser = async (req: Request, res: Response) => {
 		const device = await Device.findOneAndUpdate(
 			{ firebaseInstallationId, user: user.id },
 			{ $set: { status: "inactive" } },
-			{ new: true, runValidators: true },
+			{ returnDocument: "after", runValidators: true },
 		);
 		if (!device) {
 			return res.status(404).json({
