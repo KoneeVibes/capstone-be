@@ -114,6 +114,7 @@ const suspendCase = async (req: Request, res: Response) => {
 						data: {
 							caseId: foundCase?.id,
 							notificationId,
+							category: "case.suspended",
 						},
 					});
 

@@ -141,6 +141,7 @@ const submitCaseReport = async (req: Request, res: Response) => {
 						data: {
 							caseId: foundCase?.id,
 							notificationId,
+							category: "case.under-review",
 						},
 					});
 

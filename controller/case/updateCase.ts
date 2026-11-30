@@ -493,6 +493,7 @@ const updateCase = async (req: Request, res: Response) => {
 							data: {
 								caseId: foundCase?.id,
 								notificationId,
+								category: notificationConfig.category,
 							},
 						});
 

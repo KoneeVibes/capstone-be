@@ -149,6 +149,7 @@ const chargeSuccess = async (event: any) => {
 						data: {
 							caseId: foundCase?.id,
 							notificationId,
+							category: "case.payment-validated",
 						},
 					});
 

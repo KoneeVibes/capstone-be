@@ -119,6 +119,7 @@ const rejectDispute = async (req: Request, res: Response) => {
 						data: {
 							caseId: foundCase?.id,
 							notificationId,
+							category: "dispute.rejected",
 						},
 					});
 
