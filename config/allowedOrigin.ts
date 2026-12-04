@@ -6,6 +6,7 @@ const allowedOrigins = [
 	"https://capstoneglobalhq.com",
 	"https://capstone-fe-cx0s.onrender.com",
 	"https://capstone-be-1hri.onrender.com",
+	"https://propertyintel-78bgwrwbm-deztinis-projects.vercel.app",
 ];
 
 export default allowedOrigins;
